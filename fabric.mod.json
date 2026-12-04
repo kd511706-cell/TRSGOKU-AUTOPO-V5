@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "trsgokuautopot",
+  "version": "${version}",
+  "name": "TRSGOKU Auto Pot V5",
+  "description": "Client-side healing splash potion automation with look-down-to-throw and inventory restocking, V5.",
+  "authors": [
+    "TRSGOKU"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.rhs.autopot.AutoPotClient"
+    ],
+    "modmenu": [
+      "com.rhs.autopot.ModMenuIntegration"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
+  }
+}

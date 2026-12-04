@@ -1,69 +1,3 @@
-package com.rhs.autopot;
-
-import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.PotionContentsComponent;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.screen.PlayerScreenHandler;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
-import net.minecraft.util.Hand;
-import org.lwjgl.glfw.GLFW;
-
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Properties;
-
-public class AutoPotClient implements ClientModInitializer {
-
-    // ---- settings (change in the GUI, saved to config/trsgokuautopot.properties) ----
-    static float healBelow = 10.0f;        // health points; GUI setting is 1-10 hearts
-    static int   throwCooldownTicks = 10;
-    static int   restockDelayTicks = 3;
-    static int   switchDelayTicks = 1;
-    static boolean autoPotToggleMode = false; // false = key press looks down and throws once; true = key toggles health-trigger auto heal
-    static int   lookHoldTicks = 3;           // how long the view stays looking down after a throw (0 = instant restore)
-    static int   potionsPerPress = 2;          // 1 to 5 healing splash potions per R press
-
-    static boolean autoPotOn = false;
-    static boolean restockOn = false;
-    private static int throwCooldown = 0;
-    private static int restockCooldown = 0;
-    private static int restorePitchTicks = 0;
-    private static float savedPitch = 0f;
-    private static boolean pendingThrow = false;
-    private static boolean waitingForLookDown = false;
-    private static int pendingPreviousSlot = -1;
-    private static int throwsRemaining = 0;
-    private static int lastPotionSlot = -1;
-
-    // Raw GLFW polling keeps these bindings out of Minecraft Controls.
-    static int autoPotKeyCode = GLFW.GLFW_KEY_R;
-    static int restockKeyCode = GLFW.GLFW_KEY_H;
-    static int guiKeyCode = GLFW.GLFW_KEY_RIGHT_SHIFT;
-    private boolean autoWasDown, restockWasDown, guiWasDown;
-    private int throwStage = 0;
-
-    @Override
-    public void onInitializeClient() {
-        loadConfig();
-
-
-        ClientTickEvents.END_CLIENT_TICK.register(this::tick);
-    }
-
-    private void tick(MinecraftClient client) {
-        ClientPlayerEntity player = client.player;
-        if (player == null || client.interactionManager == null) return;
-
         long window = client.getWindow().getHandle();
         boolean autoDown = GLFW.glfwGetKey(window, autoPotKeyCode) == GLFW.GLFW_PRESS;
         boolean restockDown = GLFW.glfwGetKey(window, restockKeyCode) == GLFW.GLFW_PRESS;
@@ -85,30 +19,7 @@ public class AutoPotClient implements ClientModInitializer {
 
         if (throwCooldown > 0) throwCooldown--;
         if (restockCooldown > 0) restockCooldown--;
-        if (restorePitchTicks > 0) {
-            restorePitchTicks--;
-            if (restorePitchTicks == 0) player.setPitch(savedPitch);
-        }
-
-        // Manual key press queues the throw until the player looks straight down.
-        if (waitingForLookDown && player.getPitch() >= 89.9f) {
-            waitingForLookDown = false;
-            savedPitch = player.getPitch();
-            int slot = findHealingSplashInHotbar(player);
-            if (slot >= 0) {
-                pendingPreviousSlot = player.getInventory().selectedSlot;
-                lastPotionSlot = slot;
-                throwsRemaining = potionsPerPress;
-                player.getInventory().selectedSlot = slot;
-                pendingThrow = true;
-                throwStage = 1;
-                throwCooldown = throwCooldownTicks;
-            } else {
-                player.sendMessage(Text.literal("No healing splash potion in hotbar"), true);
-            }
-        }
-
-        // Send the potion-use packet on the tick after changing the selected slot.
+        // Send the potion-use action immediately after selecting the potion and aiming down.
         if (pendingThrow && throwStage == 1) {
             // The selected slot and downward rotation are sent before this use packet.
             client.interactionManager.interactItem(player, Hand.MAIN_HAND);
@@ -132,8 +43,8 @@ public class AutoPotClient implements ClientModInitializer {
             player.getInventory().selectedSlot = pendingPreviousSlot;
             pendingThrow = false;
             throwStage = 0;
-            if (lookHoldTicks > 0) restorePitchTicks = lookHoldTicks;
-            else { player.setPitch(savedPitch); restorePitchTicks = 0; }
+            // Restore the exact camera pitch immediately after the final throw.
+            player.setPitch(savedPitch);
         }
 
         if (autoPotToggleMode && autoPotOn) handleAutoPot(client, player);
@@ -149,7 +60,7 @@ public class AutoPotClient implements ClientModInitializer {
 
     // Looks down, throws one healing splash potion from the hotbar, then restores the view.
     private void throwPot(MinecraftClient client, ClientPlayerEntity player, boolean manual) {
-        if (client.currentScreen != null || pendingThrow || waitingForLookDown) return;
+        if (client.currentScreen != null || pendingThrow) return;
         if (throwCooldown > 0) return;
         if (player.getHealth() > healBelow) {
             if (manual) player.sendMessage(Text.literal("Health is above the selected heal threshold"), true);
@@ -162,13 +73,8 @@ public class AutoPotClient implements ClientModInitializer {
             return;
         }
 
-        if (manual) {
-            waitingForLookDown = true;
-            player.sendMessage(Text.literal("Auto Pot queued — look straight down to throw"), true);
-            return;
-        }
-
-        // Automatic health mode retains its existing automatic aim behaviour.
+        // Both manual R presses and automatic health mode use the same instant sequence:
+        // save the current view, aim straight down, then send the potion-use action.
         pendingPreviousSlot = player.getInventory().selectedSlot;
         lastPotionSlot = slot;
         throwsRemaining = potionsPerPress;
@@ -243,7 +149,7 @@ public class AutoPotClient implements ClientModInitializer {
             throwCooldownTicks = Math.max(2, Math.min(40, Integer.parseInt(props.getProperty("throwCooldownTicks", "10"))));
             restockDelayTicks = Math.max(1, Math.min(20, Integer.parseInt(props.getProperty("restockDelayTicks", "3"))));
             switchDelayTicks = Math.max(0, Math.min(10, Integer.parseInt(props.getProperty("switchDelayTicks", "1"))));
-            lookHoldTicks = Math.max(0, Math.min(10, Integer.parseInt(props.getProperty("lookHoldTicks", "3"))));
+            lookHoldTicks = Math.max(0, Math.min(10, Integer.parseInt(props.getProperty("lookHoldTicks", "0"))));
             autoPotToggleMode = Boolean.parseBoolean(props.getProperty("autoPotToggleMode", "false"));
             autoPotKeyCode = Integer.parseInt(props.getProperty("autoPotKeyCode", Integer.toString(GLFW.GLFW_KEY_R)));
             restockKeyCode = Integer.parseInt(props.getProperty("restockKeyCode", Integer.toString(GLFW.GLFW_KEY_H)));
@@ -252,22 +158,3 @@ public class AutoPotClient implements ClientModInitializer {
             // bad or missing config: keep defaults
         }
     }
-
-    static void saveConfig() {
-        try {
-            Properties props = new Properties();
-            props.setProperty("healBelow", Float.toString(healBelow));
-            props.setProperty("potionsPerPress", Integer.toString(potionsPerPress));
-            props.setProperty("throwCooldownTicks", Integer.toString(throwCooldownTicks));
-            props.setProperty("restockDelayTicks", Integer.toString(restockDelayTicks));
-            props.setProperty("switchDelayTicks", Integer.toString(switchDelayTicks));
-            props.setProperty("lookHoldTicks", Integer.toString(lookHoldTicks));
-            props.setProperty("autoPotToggleMode", Boolean.toString(autoPotToggleMode));
-            props.setProperty("autoPotKeyCode", Integer.toString(autoPotKeyCode));
-            props.setProperty("restockKeyCode", Integer.toString(restockKeyCode));
-            props.setProperty("guiKeyCode", Integer.toString(guiKeyCode));
-            try (var out = Files.newOutputStream(configPath())) { props.store(out, "Auto Pot & Restock"); }
-        } catch (Exception ignored) {
-        }
-    }
-}

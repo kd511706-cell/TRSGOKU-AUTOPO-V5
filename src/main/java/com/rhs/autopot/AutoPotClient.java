@@ -40,6 +40,8 @@ public class AutoPotClient implements ClientModInitializer {
     private static int throwCooldown = 0;
     private static int restockCooldown = 0;
     private static int restorePitchTicks = 0;
+    private static int aimHoldTicksRemaining = 0;
+
     private static float savedPitch = 0f;
     private static boolean pendingThrow = false;
     private static int pendingPreviousSlot = -1;
@@ -119,28 +121,31 @@ public class AutoPotClient implements ClientModInitializer {
             }
         }
 
-        /*
-         * THROW SEQUENCE
-         *
-         * Stage 1: Potion has already been selected. Aim down to 90 degrees.
-         * Stage 2: Check that pitch reached 90 degrees, then throw.
-         * Stage 3: Restore the previous hotbar slot and camera angle.
-         */
+        // THROW SEQUENCE
+        // Stage 1: Force camera down and start the 1-second timer.
+        // Stage 2: Keep camera at 90 degrees until the timer finishes.
+        // Stage 3: Restore the previous hotbar slot and camera angle.
 
         if (pendingThrow && throwStage == 1) {
 
-            // Automatically look straight down.
             player.setPitch(90.0f);
 
-            // Next tick checks the pitch before throwing.
+            // 20 ticks = approximately 1 second.
+            aimHoldTicksRemaining = 20;
+
             throwStage = 2;
 
         } else if (pendingThrow && throwStage == 2) {
 
-            // Do not throw until the player is looking straight down.
-            if (player.getPitch() >= 89.9f) {
+            // Keep the camera forced down during the wait.
+            player.setPitch(90.0f);
 
-                // Throw only after reaching 90 degrees.
+            if (aimHoldTicksRemaining > 0) {
+                aimHoldTicksRemaining--;
+            }
+
+            if (aimHoldTicksRemaining <= 0) {
+
                 client.interactionManager.interactItem(
                         player,
                         Hand.MAIN_HAND
@@ -150,7 +155,6 @@ public class AutoPotClient implements ClientModInitializer {
 
                 if (throwsRemaining > 0) {
 
-                    // Find another healing potion if requested.
                     int nextSlot =
                             findHealingSplashInHotbarExcept(
                                     player,
@@ -159,11 +163,10 @@ public class AutoPotClient implements ClientModInitializer {
 
                     if (nextSlot >= 0) {
 
-                        // Select the next potion first.
                         lastPotionSlot = nextSlot;
                         player.getInventory().selectedSlot = nextSlot;
 
-                        // Repeat the aim and throw sequence.
+                        // Repeat the 1-second aiming sequence.
                         throwStage = 1;
 
                     } else {
@@ -179,10 +182,13 @@ public class AutoPotClient implements ClientModInitializer {
         } else if (pendingThrow && throwStage == 3) {
 
             // Restore the previous hotbar slot.
-            player.getInventory().selectedSlot = pendingPreviousSlot;
+            if (pendingPreviousSlot >= 0) {
+                player.getInventory().selectedSlot = pendingPreviousSlot;
+            }
 
             pendingThrow = false;
             throwStage = 0;
+            aimHoldTicksRemaining = 0;
 
             // Restore the original camera angle.
             if (lookHoldTicks > 0) {
@@ -243,19 +249,19 @@ public class AutoPotClient implements ClientModInitializer {
             return;
         }
 
-        // SAVE the original slot and camera angle.
+        // Save original slot and camera angle.
         pendingPreviousSlot = player.getInventory().selectedSlot;
         savedPitch = player.getPitch();
 
         lastPotionSlot = slot;
         throwsRemaining = potionsPerPress;
 
-        // FIRST: select the potion in the hotbar.
+        // Select the potion FIRST.
         player.getInventory().selectedSlot = slot;
 
-        // Start the automatic aiming and throwing sequence.
         pendingThrow = true;
         throwStage = 1;
+        aimHoldTicksRemaining = 0;
 
         throwCooldown = throwCooldownTicks;
     }

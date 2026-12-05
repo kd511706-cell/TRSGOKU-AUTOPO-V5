@@ -18,7 +18,7 @@ public class SettingsScreen extends Screen {
     @Override
     protected void init() {
         int x = width / 2 - 105;
-        int y = Math.max(10, height / 2 - 180);
+        int y = Math.max(10, height / 2 - 190);
 
         addDrawableChild(ButtonWidget.builder(
                 modeText(),
@@ -53,7 +53,32 @@ public class SettingsScreen extends Screen {
         ).dimensions(x, y + 69, 210, 20).build());
 
         addDrawableChild(new SliderWidget(
-                x, y + 95, 210, 20,
+                x, y + 92, 210, 20,
+                degreesText(AutoPotClient.lookDownDegrees),
+                AutoPotClient.lookDownDegrees / 90.0
+        ) {
+            @Override
+            protected void updateMessage() {
+                setMessage(degreesText((int) Math.round(value * 90)));
+            }
+
+            @Override
+            protected void applyValue() {
+                AutoPotClient.lookDownDegrees =
+                        (int) Math.round(value * 90);
+            }
+        });
+
+        addDrawableChild(ButtonWidget.builder(
+                toggleText("Switch Back", AutoPotClient.switchBack),
+                b -> {
+                    AutoPotClient.switchBack = !AutoPotClient.switchBack;
+                    b.setMessage(toggleText("Switch Back", AutoPotClient.switchBack));
+                }
+        ).dimensions(x, y + 115, 210, 20).build());
+
+        addDrawableChild(new SliderWidget(
+                x, y + 138, 210, 20,
                 healText(AutoPotClient.healBelow),
                 (AutoPotClient.healBelow - 2f) / 18f
         ) {
@@ -69,7 +94,7 @@ public class SettingsScreen extends Screen {
         });
 
         addDrawableChild(new SliderWidget(
-                x, y + 118, 210, 20,
+                x, y + 161, 210, 20,
                 potionCountText(AutoPotClient.potionsPerPress),
                 (AutoPotClient.potionsPerPress - 1) / 4.0
         ) {
@@ -85,7 +110,7 @@ public class SettingsScreen extends Screen {
         });
 
         addDrawableChild(new SliderWidget(
-                x, y + 141, 210, 20,
+                x, y + 184, 210, 20,
                 throwCooldownText(AutoPotClient.throwCooldownTicks),
                 (AutoPotClient.throwCooldownTicks - 2) / 38.0
         ) {
@@ -101,7 +126,7 @@ public class SettingsScreen extends Screen {
         });
 
         addDrawableChild(new SliderWidget(
-                x, y + 164, 210, 20,
+                x, y + 207, 210, 20,
                 switchDelayText(AutoPotClient.switchDelayTicks),
                 AutoPotClient.switchDelayTicks / 10.0
         ) {
@@ -117,7 +142,7 @@ public class SettingsScreen extends Screen {
         });
 
         addDrawableChild(new SliderWidget(
-                x, y + 187, 210, 20,
+                x, y + 230, 210, 20,
                 throwDelayText(AutoPotClient.throwDelayTicks),
                 AutoPotClient.throwDelayTicks / 10.0
         ) {
@@ -134,23 +159,23 @@ public class SettingsScreen extends Screen {
 
         addDrawableChild(keyButton(
                 "Auto Pot key", "auto",
-                AutoPotClient.autoPotKeyCode, x, y + 212
+                AutoPotClient.autoPotKeyCode, x, y + 255
         ));
 
         addDrawableChild(keyButton(
                 "Restock key", "restock",
-                AutoPotClient.restockKeyCode, x, y + 235
+                AutoPotClient.restockKeyCode, x, y + 278
         ));
 
         addDrawableChild(keyButton(
                 "GUI key", "gui",
-                AutoPotClient.guiKeyCode, x, y + 258
+                AutoPotClient.guiKeyCode, x, y + 301
         ));
 
         addDrawableChild(ButtonWidget.builder(
                 Text.literal("Done"),
                 b -> close()
-        ).dimensions(x, y + 283, 210, 20).build());
+        ).dimensions(x, y + 326, 210, 20).build());
     }
 
     private ButtonWidget keyButton(String label, String which, int code, int x, int y) {
@@ -221,6 +246,10 @@ public class SettingsScreen extends Screen {
         return Text.literal(name + ": " + (enabled ? "ON" : "OFF"));
     }
 
+    private static Text degreesText(int value) {
+        return Text.literal("Look Down Degrees: " + value + "°");
+    }
+
     private static Text healText(float value) {
         return Text.literal(
                 "Allow throw at: " + (value / 2f) + " hearts or below"
@@ -248,10 +277,10 @@ public class SettingsScreen extends Screen {
         context.fill(0, 0, width, height, 0x66000000);
 
         int x = width / 2 - 116;
-        int y = Math.max(5, height / 2 - 192);
+        int y = Math.max(5, height / 2 - 202);
 
-        context.fill(x, y, x + 232, y + 344, 0x88707070);
-        context.drawBorder(x, y, 232, 344, 0x99FFFFFF);
+        context.fill(x, y, x + 232, y + 382, 0x88707070);
+        context.drawBorder(x, y, 232, 382, 0x99FFFFFF);
 
         super.render(context, mouseX, mouseY, delta);
 

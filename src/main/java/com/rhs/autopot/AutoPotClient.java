@@ -40,10 +40,11 @@ public class AutoPotClient implements ClientModInitializer {
     private static int throwCooldown = 0;
     private static int restockCooldown = 0;
     private static int restorePitchTicks = 0;
-    private static int aimHoldTicksRemaining = 0;
+    private static int throwDelayCounter = 0;
 
     private static float savedPitch = 0f;
     private static boolean pendingThrow = false;
+    private static boolean shouldLookDown = true;
     private static int pendingPreviousSlot = -1;
     private static int throwsRemaining = 0;
     private static int lastPotionSlot = -1;
@@ -122,29 +123,25 @@ public class AutoPotClient implements ClientModInitializer {
         }
 
         // THROW SEQUENCE
-        // Stage 1: Force camera down and start the 1-second timer.
-        // Stage 2: Keep camera at 90 degrees until the timer finishes.
+        // Stage 1: Look down once.
+        // Stage 2: Count throw delay upward from zero, then throw.
         // Stage 3: Restore the previous hotbar slot and camera angle.
 
         if (pendingThrow && throwStage == 1) {
 
-            player.setPitch(90.0f);
+            if (shouldLookDown) {
+                player.setPitch(90.0f);
+                shouldLookDown = false;
+            }
 
-            // 20 ticks = approximately 1 second.
-            aimHoldTicksRemaining = 20;
-
+            throwDelayCounter = 0;
             throwStage = 2;
 
         } else if (pendingThrow && throwStage == 2) {
 
-            // Keep the camera forced down during the wait.
-            player.setPitch(90.0f);
-
-            if (aimHoldTicksRemaining > 0) {
-                aimHoldTicksRemaining--;
-            }
-
-            if (aimHoldTicksRemaining <= 0) {
+            if (throwDelayCounter < switchDelayTicks) {
+                throwDelayCounter++;
+            } else {
 
                 client.interactionManager.interactItem(
                         player,
@@ -152,6 +149,7 @@ public class AutoPotClient implements ClientModInitializer {
                 );
 
                 throwsRemaining--;
+                throwDelayCounter = 0;
 
                 if (throwsRemaining > 0) {
 
@@ -166,7 +164,6 @@ public class AutoPotClient implements ClientModInitializer {
                         lastPotionSlot = nextSlot;
                         player.getInventory().selectedSlot = nextSlot;
 
-                        // Repeat the 1-second aiming sequence.
                         throwStage = 1;
 
                     } else {
@@ -181,16 +178,15 @@ public class AutoPotClient implements ClientModInitializer {
 
         } else if (pendingThrow && throwStage == 3) {
 
-            // Restore the previous hotbar slot.
             if (pendingPreviousSlot >= 0) {
                 player.getInventory().selectedSlot = pendingPreviousSlot;
             }
 
             pendingThrow = false;
             throwStage = 0;
-            aimHoldTicksRemaining = 0;
+            throwDelayCounter = 0;
+            shouldLookDown = true;
 
-            // Restore the original camera angle.
             if (lookHoldTicks > 0) {
                 restorePitchTicks = lookHoldTicks;
             } else {
@@ -256,12 +252,13 @@ public class AutoPotClient implements ClientModInitializer {
         lastPotionSlot = slot;
         throwsRemaining = potionsPerPress;
 
-        // Select the potion FIRST.
+        // Select the potion first.
         player.getInventory().selectedSlot = slot;
 
         pendingThrow = true;
+        shouldLookDown = true;
         throwStage = 1;
-        aimHoldTicksRemaining = 0;
+        throwDelayCounter = 0;
 
         throwCooldown = throwCooldownTicks;
     }

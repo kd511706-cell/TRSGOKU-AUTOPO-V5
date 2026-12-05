@@ -25,13 +25,13 @@ import java.util.Properties;
 
 public class AutoPotClient implements ClientModInitializer {
 
-    // ---- Settings ----
+    // ---- settings ----
     static float healBelow = 10.0f;
     static int throwCooldownTicks = 10;
     static int restockDelayTicks = 3;
     static int switchDelayTicks = 1;
     static boolean autoPotToggleMode = false;
-    static int lookHoldTicks = 0;
+    static int lookHoldTicks = 3;
     static int potionsPerPress = 2;
 
     static boolean autoPotOn = false;
@@ -39,6 +39,7 @@ public class AutoPotClient implements ClientModInitializer {
 
     private static int throwCooldown = 0;
     private static int restockCooldown = 0;
+    private static int restorePitchTicks = 0;
     private static float savedPitch = 0f;
     private static boolean pendingThrow = false;
     private static int pendingPreviousSlot = -1;
@@ -111,39 +112,85 @@ public class AutoPotClient implements ClientModInitializer {
         if (throwCooldown > 0) throwCooldown--;
         if (restockCooldown > 0) restockCooldown--;
 
-        // Use the potion after selecting the slot and aiming down.
+        if (restorePitchTicks > 0) {
+            restorePitchTicks--;
+            if (restorePitchTicks == 0) {
+                player.setPitch(savedPitch);
+            }
+        }
+
+        /*
+         * THROW SEQUENCE
+         *
+         * Stage 1: Potion has already been selected. Aim down to 90 degrees.
+         * Stage 2: Check that pitch reached 90 degrees, then throw.
+         * Stage 3: Restore the previous hotbar slot and camera angle.
+         */
+
         if (pendingThrow && throwStage == 1) {
 
-            client.interactionManager.interactItem(player, Hand.MAIN_HAND);
+            // Automatically look straight down.
+            player.setPitch(90.0f);
 
-            throwsRemaining--;
-
-            if (throwsRemaining > 0) {
-
-                int nextSlot =
-                        findHealingSplashInHotbarExcept(player, lastPotionSlot);
-
-                if (nextSlot >= 0) {
-                    lastPotionSlot = nextSlot;
-                    player.getInventory().selectedSlot = nextSlot;
-                } else {
-                    throwsRemaining = 0;
-                    throwStage = 2;
-                }
-
-            } else {
-                throwStage = 2;
-            }
+            // Next tick checks the pitch before throwing.
+            throwStage = 2;
 
         } else if (pendingThrow && throwStage == 2) {
 
+            // Do not throw until the player is looking straight down.
+            if (player.getPitch() >= 89.9f) {
+
+                // Throw only after reaching 90 degrees.
+                client.interactionManager.interactItem(
+                        player,
+                        Hand.MAIN_HAND
+                );
+
+                throwsRemaining--;
+
+                if (throwsRemaining > 0) {
+
+                    // Find another healing potion if requested.
+                    int nextSlot =
+                            findHealingSplashInHotbarExcept(
+                                    player,
+                                    lastPotionSlot
+                            );
+
+                    if (nextSlot >= 0) {
+
+                        // Select the next potion first.
+                        lastPotionSlot = nextSlot;
+                        player.getInventory().selectedSlot = nextSlot;
+
+                        // Repeat the aim and throw sequence.
+                        throwStage = 1;
+
+                    } else {
+                        throwsRemaining = 0;
+                        throwStage = 3;
+                    }
+
+                } else {
+                    throwStage = 3;
+                }
+            }
+
+        } else if (pendingThrow && throwStage == 3) {
+
+            // Restore the previous hotbar slot.
             player.getInventory().selectedSlot = pendingPreviousSlot;
 
             pendingThrow = false;
             throwStage = 0;
 
-            // Restore original camera pitch.
-            player.setPitch(savedPitch);
+            // Restore the original camera angle.
+            if (lookHoldTicks > 0) {
+                restorePitchTicks = lookHoldTicks;
+            } else {
+                player.setPitch(savedPitch);
+                restorePitchTicks = 0;
+            }
         }
 
         if (autoPotToggleMode && autoPotOn) {
@@ -162,6 +209,7 @@ public class AutoPotClient implements ClientModInitializer {
             ClientPlayerEntity player
     ) {
         if (player.getHealth() > healBelow) return;
+
         throwPot(client, player, false);
     }
 
@@ -195,21 +243,17 @@ public class AutoPotClient implements ClientModInitializer {
             return;
         }
 
-        // Save the current slot and camera pitch.
+        // SAVE the original slot and camera angle.
         pendingPreviousSlot = player.getInventory().selectedSlot;
+        savedPitch = player.getPitch();
+
         lastPotionSlot = slot;
         throwsRemaining = potionsPerPress;
 
-        // Select the potion.
+        // FIRST: select the potion in the hotbar.
         player.getInventory().selectedSlot = slot;
 
-        // Save original camera angle.
-        savedPitch = player.getPitch();
-
-        // Instantly look straight down.
-        player.setPitch(90.0f);
-
-        // Queue the potion throw.
+        // Start the automatic aiming and throwing sequence.
         pendingThrow = true;
         throwStage = 1;
 
@@ -224,6 +268,7 @@ public class AutoPotClient implements ClientModInitializer {
                 return i;
             }
         }
+
         return -1;
     }
 
@@ -237,6 +282,7 @@ public class AutoPotClient implements ClientModInitializer {
                 return i;
             }
         }
+
         return -1;
     }
 
@@ -403,7 +449,7 @@ public class AutoPotClient implements ClientModInitializer {
             );
 
         } catch (Exception ignored) {
-            // Keep defaults if the config is missing or invalid.
+            // Keep defaults if config is missing or invalid.
         }
     }
 

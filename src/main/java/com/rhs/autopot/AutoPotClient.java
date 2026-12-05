@@ -25,33 +25,60 @@ import java.util.Properties;
 
 public class AutoPotClient implements ClientModInitializer {
 
-    // ---- settings ----
+    // ---------- Settings ----------
+
     static float healBelow = 10.0f;
+
     static int throwCooldownTicks = 10;
     static int restockDelayTicks = 3;
+
     static int switchDelayTicks = 1;
     static int throwDelayTicks = 1;
-    static boolean autoPotToggleMode = false;
-    static int lookHoldTicks = 3;
+
     static int potionsPerPress = 2;
+
+    static boolean autoPotToggleMode = false;
+    static boolean lookDownEnabled = false;
+    static boolean switchBack = false;
 
     static boolean autoPotOn = false;
     static boolean restockOn = false;
 
+    // ---------- Timers and counters ----------
+
     private static int throwCooldown = 0;
     private static int restockCooldown = 0;
-    private static int restorePitchTicks = 0;
+
     private static int switchDelayCounter = 0;
     private static int throwDelayCounter = 0;
 
-    private static float savedPitch = 0f;
+    // ---------- Camera state ----------
+
+    private static float originalPitch = 0.0f;
+    private static boolean pitchSaved = false;
+    private static boolean shouldLookDown = false;
+
+    // ---------- Throw state ----------
+
     private static boolean pendingThrow = false;
-    private static boolean shouldLookDown = true;
+
     private static int pendingPreviousSlot = -1;
     private static int throwsRemaining = 0;
     private static int lastPotionSlot = -1;
 
-    // Key bindings
+    private int throwStage = 0;
+
+    /*
+     * Stages:
+     * 0 = Idle
+     * 1 = Look down once
+     * 2 = Wait throw delay and throw
+     * 3 = Wait switch delay and select next potion
+     * 4 = Finish and restore settings
+     */
+
+    // ---------- Key bindings ----------
+
     static int autoPotKeyCode = GLFW.GLFW_KEY_R;
     static int restockKeyCode = GLFW.GLFW_KEY_H;
     static int guiKeyCode = GLFW.GLFW_KEY_RIGHT_SHIFT;
@@ -59,7 +86,6 @@ public class AutoPotClient implements ClientModInitializer {
     private boolean autoWasDown;
     private boolean restockWasDown;
     private boolean guiWasDown;
-    private int throwStage = 0;
 
     @Override
     public void onInitializeClient() {
@@ -67,10 +93,14 @@ public class AutoPotClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
     }
 
+    // ---------- Main Tick ----------
+
     private void tick(MinecraftClient client) {
         ClientPlayerEntity player = client.player;
 
-        if (player == null || client.interactionManager == null) return;
+        if (player == null || client.interactionManager == null) {
+            return;
+        }
 
         long window = client.getWindow().getHandle();
 
@@ -86,12 +116,15 @@ public class AutoPotClient implements ClientModInitializer {
         if (client.currentScreen == null) {
 
             if (autoDown && !autoWasDown) {
+
                 if (autoPotToggleMode) {
                     autoPotOn = !autoPotOn;
+
                     player.sendMessage(
                             Text.literal("Auto Pot: " + (autoPotOn ? "ON" : "OFF")),
                             true
                     );
+
                 } else {
                     throwPot(client, player, true);
                 }
@@ -99,6 +132,7 @@ public class AutoPotClient implements ClientModInitializer {
 
             if (restockDown && !restockWasDown) {
                 restockOn = !restockOn;
+
                 player.sendMessage(
                         Text.literal("Potion Restock: " + (restockOn ? "ON" : "OFF")),
                         true
@@ -114,33 +148,42 @@ public class AutoPotClient implements ClientModInitializer {
         restockWasDown = restockDown;
         guiWasDown = guiDown;
 
-        if (throwCooldown > 0) throwCooldown--;
-        if (restockCooldown > 0) restockCooldown--;
-
-        if (restorePitchTicks > 0) {
-            restorePitchTicks--;
-            if (restorePitchTicks == 0) {
-                player.setPitch(savedPitch);
-            }
+        if (throwCooldown > 0) {
+            throwCooldown--;
         }
 
-        // THROW SEQUENCE
-        // Stage 1: Look down once.
-        // Stage 2: Count throw delay upward from zero, then throw.
-        // Stage 3: Wait switch delay before the next potion.
-        // Stage 4: Restore previous slot and camera angle.
+        if (restockCooldown > 0) {
+            restockCooldown--;
+        }
+
+        // ---------- THROW SEQUENCE ----------
 
         if (pendingThrow && throwStage == 1) {
 
-            if (shouldLookDown) {
+            /*
+             * Potion has already been selected.
+             * Save the current camera angle and look down once.
+             */
+
+            if (lookDownEnabled && shouldLookDown) {
+                originalPitch = player.getPitch();
+                pitchSaved = true;
+
                 player.setPitch(90.0f);
-                shouldLookDown = false;
             }
+
+            shouldLookDown = false;
 
             throwDelayCounter = 0;
             throwStage = 2;
+        }
 
-        } else if (pendingThrow && throwStage == 2) {
+        else if (pendingThrow && throwStage == 2) {
+
+            /*
+             * Independent throw delay.
+             * Counter starts at zero and counts upward.
+             */
 
             if (throwDelayCounter < throwDelayTicks) {
                 throwDelayCounter++;
@@ -152,66 +195,101 @@ public class AutoPotClient implements ClientModInitializer {
                 );
 
                 throwsRemaining--;
+
                 throwDelayCounter = 0;
 
                 if (throwsRemaining > 0) {
-                    int nextSlot =
-                            findHealingSplashInHotbarExcept(
-                                    player,
-                                    lastPotionSlot
-                            );
+
+                    int nextSlot = findHealingSplashInHotbarExcept(
+                            player,
+                            lastPotionSlot
+                    );
 
                     if (nextSlot >= 0) {
+
                         lastPotionSlot = nextSlot;
+
                         switchDelayCounter = 0;
                         throwStage = 3;
+
                     } else {
                         throwsRemaining = 0;
                         throwStage = 4;
                     }
+
                 } else {
                     throwStage = 4;
                 }
             }
+        }
 
-        } else if (pendingThrow && throwStage == 3) {
+        else if (pendingThrow && throwStage == 3) {
+
+            /*
+             * Independent switch delay.
+             * This counter is not used for throwing.
+             */
 
             if (switchDelayCounter < switchDelayTicks) {
                 switchDelayCounter++;
             } else {
+
                 player.getInventory().selectedSlot = lastPotionSlot;
+
                 switchDelayCounter = 0;
                 throwDelayCounter = 0;
+
                 throwStage = 2;
             }
-
-        } else if (pendingThrow && throwStage == 4) {
-
-            if (pendingPreviousSlot >= 0) {
-                player.getInventory().selectedSlot = pendingPreviousSlot;
-            }
-
-            pendingThrow = false;
-            throwStage = 0;
-            switchDelayCounter = 0;
-            throwDelayCounter = 0;
-            shouldLookDown = true;
-
-            if (lookHoldTicks > 0) {
-                restorePitchTicks = lookHoldTicks;
-            } else {
-                player.setPitch(savedPitch);
-                restorePitchTicks = 0;
-            }
         }
+
+        else if (pendingThrow && throwStage == 4) {
+
+            finishThrowSequence(player);
+        }
+
+        // ---------- Auto Pot ----------
 
         if (autoPotToggleMode && autoPotOn) {
             handleAutoPot(client, player);
         }
 
+        // ---------- Restock ----------
+
         if (restockOn) {
             handleRestock(client, player);
         }
+    }
+
+    // ---------- Finish Throw Sequence ----------
+
+    private void finishThrowSequence(ClientPlayerEntity player) {
+
+        // Return to original hotbar slot only when enabled.
+        if (switchBack && pendingPreviousSlot >= 0) {
+            player.getInventory().selectedSlot = pendingPreviousSlot;
+        }
+
+        // Restore the original camera angle.
+        if (pitchSaved) {
+            player.setPitch(originalPitch);
+        }
+
+        // Reset throw state.
+        pendingThrow = false;
+
+        throwStage = 0;
+
+        throwsRemaining = 0;
+        lastPotionSlot = -1;
+        pendingPreviousSlot = -1;
+
+        switchDelayCounter = 0;
+        throwDelayCounter = 0;
+
+        shouldLookDown = false;
+        pitchSaved = false;
+        originalPitch = 0.0f;
     }
 
     // ---------- Auto Pot ----------
@@ -220,7 +298,9 @@ public class AutoPotClient implements ClientModInitializer {
             MinecraftClient client,
             ClientPlayerEntity player
     ) {
-        if (player.getHealth() > healBelow) return;
+        if (player.getHealth() > healBelow) {
+            return;
+        }
 
         throwPot(client, player, false);
     }
@@ -230,54 +310,73 @@ public class AutoPotClient implements ClientModInitializer {
             ClientPlayerEntity player,
             boolean manual
     ) {
-        if (client.currentScreen != null || pendingThrow) return;
-        if (throwCooldown > 0) return;
+        if (client.currentScreen != null || pendingThrow) {
+            return;
+        }
+
+        if (throwCooldown > 0) {
+            return;
+        }
 
         if (player.getHealth() > healBelow) {
+
             if (manual) {
                 player.sendMessage(
                         Text.literal("Health is above the selected heal threshold"),
                         true
                 );
             }
+
             return;
         }
 
         int slot = findHealingSplashInHotbar(player);
 
         if (slot == -1) {
+
             if (manual) {
                 player.sendMessage(
                         Text.literal("No healing splash potion in hotbar"),
                         true
                 );
             }
+
             return;
         }
 
-        // Save original slot and camera angle.
+        // Save the original selected slot.
         pendingPreviousSlot = player.getInventory().selectedSlot;
-        savedPitch = player.getPitch();
 
+        // Select the potion FIRST.
         lastPotionSlot = slot;
-        throwsRemaining = potionsPerPress;
-
-        // Select potion first.
         player.getInventory().selectedSlot = slot;
 
+        // Set the number of potions to throw.
+        throwsRemaining = potionsPerPress;
+
+        // Start the throw sequence.
         pendingThrow = true;
+
         shouldLookDown = true;
-        throwStage = 1;
+        pitchSaved = false;
+
+        originalPitch = 0.0f;
+
         switchDelayCounter = 0;
         throwDelayCounter = 0;
 
+        throwStage = 1;
+
         throwCooldown = throwCooldownTicks;
     }
+
+    // ---------- Find Healing Potions ----------
 
     private static int findHealingSplashInHotbar(
             ClientPlayerEntity player
     ) {
         for (int i = 0; i < 9; i++) {
+
             if (isHealingSplash(player.getInventory().getStack(i))) {
                 return i;
             }
@@ -291,8 +390,10 @@ public class AutoPotClient implements ClientModInitializer {
             int excludedSlot
     ) {
         for (int i = 0; i < 9; i++) {
+
             if (i != excludedSlot &&
                     isHealingSplash(player.getInventory().getStack(i))) {
+
                 return i;
             }
         }
@@ -301,6 +402,7 @@ public class AutoPotClient implements ClientModInitializer {
     }
 
     private static boolean isHealingSplash(ItemStack stack) {
+
         if (stack.isEmpty() || !stack.isOf(Items.SPLASH_POTION)) {
             return false;
         }
@@ -308,9 +410,12 @@ public class AutoPotClient implements ClientModInitializer {
         PotionContentsComponent contents =
                 stack.get(DataComponentTypes.POTION_CONTENTS);
 
-        if (contents == null) return false;
+        if (contents == null) {
+            return false;
+        }
 
         for (StatusEffectInstance effect : contents.getEffects()) {
+
             if (effect.getEffectType().equals(StatusEffects.INSTANT_HEALTH)) {
                 return true;
             }
@@ -325,26 +430,34 @@ public class AutoPotClient implements ClientModInitializer {
             MinecraftClient client,
             ClientPlayerEntity player
     ) {
-        if (!(client.currentScreen instanceof InventoryScreen)) return;
+        if (!(client.currentScreen instanceof InventoryScreen)) {
+            return;
+        }
 
         if (!(player.currentScreenHandler instanceof PlayerScreenHandler handler)) {
             return;
         }
 
-        if (restockCooldown > 0) return;
+        if (restockCooldown > 0) {
+            return;
+        }
 
         int emptyHotbar = -1;
 
         for (int i = 0; i < 9; i++) {
+
             if (player.getInventory().getStack(i).isEmpty()) {
                 emptyHotbar = i;
                 break;
             }
         }
 
-        if (emptyHotbar == -1) return;
+        if (emptyHotbar == -1) {
+            return;
+        }
 
         for (int s = 9; s < 36; s++) {
+
             if (isHealingSplash(handler.getSlot(s).getStack())) {
 
                 client.interactionManager.clickSlot(
@@ -373,7 +486,9 @@ public class AutoPotClient implements ClientModInitializer {
         try {
             Path p = configPath();
 
-            if (!Files.exists(p)) return;
+            if (!Files.exists(p)) {
+                return;
+            }
 
             Properties props = new Properties();
 
@@ -385,7 +500,9 @@ public class AutoPotClient implements ClientModInitializer {
                     2f,
                     Math.min(
                             20f,
-                            Float.parseFloat(props.getProperty("healBelow", "10"))
+                            Float.parseFloat(
+                                    props.getProperty("healBelow", "10")
+                            )
                     )
             );
 
@@ -393,7 +510,9 @@ public class AutoPotClient implements ClientModInitializer {
                     1,
                     Math.min(
                             5,
-                            Integer.parseInt(props.getProperty("potionsPerPress", "2"))
+                            Integer.parseInt(
+                                    props.getProperty("potionsPerPress", "2")
+                            )
                     )
             );
 
@@ -437,18 +556,16 @@ public class AutoPotClient implements ClientModInitializer {
                     )
             );
 
-            lookHoldTicks = Math.max(
-                    0,
-                    Math.min(
-                            10,
-                            Integer.parseInt(
-                                    props.getProperty("lookHoldTicks", "3")
-                            )
-                    )
-            );
-
             autoPotToggleMode = Boolean.parseBoolean(
                     props.getProperty("autoPotToggleMode", "false")
+            );
+
+            lookDownEnabled = Boolean.parseBoolean(
+                    props.getProperty("lookDownEnabled", "false")
+            );
+
+            switchBack = Boolean.parseBoolean(
+                    props.getProperty("switchBack", "false")
             );
 
             autoPotKeyCode = Integer.parseInt(
@@ -481,43 +598,61 @@ public class AutoPotClient implements ClientModInitializer {
         try {
             Properties props = new Properties();
 
-            props.setProperty("healBelow", Float.toString(healBelow));
+            props.setProperty(
+                    "healBelow",
+                    Float.toString(healBelow)
+            );
+
             props.setProperty(
                     "potionsPerPress",
                     Integer.toString(potionsPerPress)
             );
+
             props.setProperty(
                     "throwCooldownTicks",
                     Integer.toString(throwCooldownTicks)
             );
+
             props.setProperty(
                     "restockDelayTicks",
                     Integer.toString(restockDelayTicks)
             );
+
             props.setProperty(
                     "switchDelayTicks",
                     Integer.toString(switchDelayTicks)
             );
+
             props.setProperty(
                     "throwDelayTicks",
                     Integer.toString(throwDelayTicks)
             );
-            props.setProperty(
-                    "lookHoldTicks",
-                    Integer.toString(lookHoldTicks)
-            );
+
             props.setProperty(
                     "autoPotToggleMode",
                     Boolean.toString(autoPotToggleMode)
             );
+
+            props.setProperty(
+                    "lookDownEnabled",
+                    Boolean.toString(lookDownEnabled)
+            );
+
+            props.setProperty(
+                    "switchBack",
+                    Boolean.toString(switchBack)
+            );
+
             props.setProperty(
                     "autoPotKeyCode",
                     Integer.toString(autoPotKeyCode)
             );
+
             props.setProperty(
                     "restockKeyCode",
                     Integer.toString(restockKeyCode)
             );
+
             props.setProperty(
                     "guiKeyCode",
                     Integer.toString(guiKeyCode)

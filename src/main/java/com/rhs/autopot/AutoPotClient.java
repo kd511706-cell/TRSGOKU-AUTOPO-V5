@@ -36,7 +36,11 @@ public class AutoPotClient implements ClientModInitializer {
     static int lookHoldTicks = 3;
     static int potionsPerPress = 2;
 
+    static float lookDownDegrees = 90.0f;
+
+    static boolean switchBack = true;
     static boolean autoPotToggleMode = false;
+
     static boolean autoPotOn = false;
     static boolean restockOn = false;
 
@@ -164,14 +168,18 @@ public class AutoPotClient implements ClientModInitializer {
 
         if (pendingThrow) {
 
-            // Stage 1:
-            // Look down once, after selecting the first potion.
+            // Stage 1: Look down once after selecting the first potion.
 
             if (throwStage == 1) {
 
                 if (shouldLookDown) {
 
-                    player.setPitch(90.0f);
+                    float pitch = Math.max(
+                            -90.0f,
+                            Math.min(90.0f, lookDownDegrees)
+                    );
+
+                    player.setPitch(pitch);
 
                     shouldLookDown = false;
                 }
@@ -180,8 +188,7 @@ public class AutoPotClient implements ClientModInitializer {
                 throwStage = 3;
             }
 
-            // Stage 2:
-            // Wait before switching to the next potion.
+            // Stage 2: Wait before switching to the next potion.
 
             else if (throwStage == 2) {
 
@@ -192,7 +199,6 @@ public class AutoPotClient implements ClientModInitializer {
                 } else {
 
                     if (lastPotionSlot >= 0) {
-
                         player.getInventory().selectedSlot = lastPotionSlot;
                     }
 
@@ -203,8 +209,7 @@ public class AutoPotClient implements ClientModInitializer {
                 }
             }
 
-            // Stage 3:
-            // Wait for throw delay, then throw.
+            // Stage 3: Wait for throw delay, then throw.
 
             else if (throwStage == 3) {
 
@@ -251,18 +256,15 @@ public class AutoPotClient implements ClientModInitializer {
                 }
             }
 
-            // Stage 4:
-            // Restore slot and camera.
+            // Stage 4: Restore original slot and camera.
 
             else if (throwStage == 4) {
 
-                if (pendingPreviousSlot >= 0) {
+                if (switchBack && pendingPreviousSlot >= 0) {
 
                     player.getInventory().selectedSlot =
                             pendingPreviousSlot;
                 }
-
-                player.setPitch(savedPitch);
 
                 pendingThrow = false;
                 throwStage = 0;
@@ -270,27 +272,35 @@ public class AutoPotClient implements ClientModInitializer {
                 throwsRemaining = 0;
 
                 lastPotionSlot = -1;
-                pendingPreviousSlot = -1;
 
                 switchDelayCounter = 0;
                 throwDelayCounter = 0;
 
                 shouldLookDown = true;
-                restorePitchTicks = 0;
+
+                if (lookHoldTicks > 0) {
+
+                    restorePitchTicks = lookHoldTicks;
+
+                } else {
+
+                    player.setPitch(savedPitch);
+                    restorePitchTicks = 0;
+                }
+
+                pendingPreviousSlot = -1;
             }
         }
 
         // ---------- AUTOMATIC HEAL ----------
 
         if (autoPotToggleMode && autoPotOn) {
-
             handleAutoPot(client, player);
         }
 
         // ---------- RESTOCK ----------
 
         if (restockOn) {
-
             handleRestock(client, player);
         }
     }
@@ -351,26 +361,21 @@ public class AutoPotClient implements ClientModInitializer {
             return;
         }
 
-        // Save original slot and camera pitch.
+        // Save original hotbar slot and camera pitch.
 
         pendingPreviousSlot = player.getInventory().selectedSlot;
-
         savedPitch = player.getPitch();
 
-        // Set first potion slot.
+        // Select the first potion before looking down.
 
         lastPotionSlot = slot;
-
         throwsRemaining = potionsPerPress;
-
-        // Select potion FIRST.
 
         player.getInventory().selectedSlot = slot;
 
-        // Start sequence.
+        // Start the sequence.
 
         pendingThrow = true;
-
         shouldLookDown = true;
 
         throwStage = 1;
@@ -392,7 +397,6 @@ public class AutoPotClient implements ClientModInitializer {
         for (int i = 0; i < 9; i++) {
 
             if (isHealingSplash(player.getInventory().getStack(i))) {
-
                 return i;
             }
         }
@@ -433,7 +437,6 @@ public class AutoPotClient implements ClientModInitializer {
         for (StatusEffectInstance effect : contents.getEffects()) {
 
             if (effect.getEffectType().equals(StatusEffects.INSTANT_HEALTH)) {
-
                 return true;
             }
         }
@@ -518,7 +521,6 @@ public class AutoPotClient implements ClientModInitializer {
             Properties props = new Properties();
 
             try (var in = Files.newInputStream(p)) {
-
                 props.load(in);
             }
 
@@ -592,6 +594,20 @@ public class AutoPotClient implements ClientModInitializer {
                     )
             );
 
+            lookDownDegrees = Math.max(
+                    0.0f,
+                    Math.min(
+                            90.0f,
+                            Float.parseFloat(
+                                    props.getProperty("lookDownDegrees", "90")
+                            )
+                    )
+            );
+
+            switchBack = Boolean.parseBoolean(
+                    props.getProperty("switchBack", "true")
+            );
+
             autoPotToggleMode = Boolean.parseBoolean(
                     props.getProperty("autoPotToggleMode", "false")
             );
@@ -618,7 +634,6 @@ public class AutoPotClient implements ClientModInitializer {
             );
 
         } catch (Exception ignored) {
-
             // Keep defaults if config is missing or invalid.
         }
     }
@@ -667,6 +682,16 @@ public class AutoPotClient implements ClientModInitializer {
             );
 
             props.setProperty(
+                    "lookDownDegrees",
+                    Float.toString(lookDownDegrees)
+            );
+
+            props.setProperty(
+                    "switchBack",
+                    Boolean.toString(switchBack)
+            );
+
+            props.setProperty(
                     "autoPotToggleMode",
                     Boolean.toString(autoPotToggleMode)
             );
@@ -687,7 +712,6 @@ public class AutoPotClient implements ClientModInitializer {
             );
 
             try (var out = Files.newOutputStream(configPath())) {
-
                 props.store(out, "Auto Pot & Restock");
             }
 

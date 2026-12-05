@@ -73,7 +73,7 @@ public class AutoPotClient implements ClientModInitializer {
     /*
      * Stages:
      * 0 = Idle
-     * 1 = Look down once
+     * 1 = Look down
      * 2 = Wait throw delay and throw
      * 3 = Wait switch delay and select next potion
      * 4 = Finish and restore settings
@@ -163,15 +163,13 @@ public class AutoPotClient implements ClientModInitializer {
         if (pendingThrow && throwStage == 1) {
 
             if (lookDownEnabled && shouldLookDown) {
+
                 originalPitch = player.getPitch();
                 pitchSaved = true;
 
                 float targetPitch = Math.max(
-                        -90.0f,
-                        Math.min(
-                                90.0f,
-                                originalPitch + lookDownDegrees
-                        )
+                        0.0f,
+                        Math.min(90.0f, (float) lookDownDegrees)
                 );
 
                 player.setPitch(targetPitch);
@@ -185,9 +183,26 @@ public class AutoPotClient implements ClientModInitializer {
 
         else if (pendingThrow && throwStage == 2) {
 
+            // Keep looking down while waiting for the throw.
+            if (lookDownEnabled && pitchSaved) {
+                player.setPitch(Math.max(
+                        0.0f,
+                        Math.min(90.0f, (float) lookDownDegrees)
+                ));
+            }
+
             if (throwDelayCounter < throwDelayTicks) {
                 throwDelayCounter++;
+
             } else {
+
+                // Set the angle again immediately before throwing.
+                if (lookDownEnabled && pitchSaved) {
+                    player.setPitch(Math.max(
+                            0.0f,
+                            Math.min(90.0f, (float) lookDownDegrees)
+                    ));
+                }
 
                 client.interactionManager.interactItem(
                         player,
@@ -195,7 +210,6 @@ public class AutoPotClient implements ClientModInitializer {
                 );
 
                 throwsRemaining--;
-
                 throwDelayCounter = 0;
 
                 if (throwsRemaining > 0) {
@@ -206,9 +220,7 @@ public class AutoPotClient implements ClientModInitializer {
                     );
 
                     if (nextSlot >= 0) {
-
                         lastPotionSlot = nextSlot;
-
                         switchDelayCounter = 0;
                         throwStage = 3;
 
@@ -227,6 +239,7 @@ public class AutoPotClient implements ClientModInitializer {
 
             if (switchDelayCounter < switchDelayTicks) {
                 switchDelayCounter++;
+
             } else {
 
                 player.getInventory().selectedSlot = lastPotionSlot;
@@ -239,7 +252,6 @@ public class AutoPotClient implements ClientModInitializer {
         }
 
         else if (pendingThrow && throwStage == 4) {
-
             finishThrowSequence(player);
         }
 
@@ -260,8 +272,8 @@ public class AutoPotClient implements ClientModInitializer {
 
     private void finishThrowSequence(ClientPlayerEntity player) {
 
-        // Restore the original hotbar slot after the final throw.
-        if (pendingPreviousSlot >= 0) {
+        // Return to original hotbar slot if enabled.
+        if (switchBack && pendingPreviousSlot >= 0) {
             player.getInventory().selectedSlot = pendingPreviousSlot;
         }
 
@@ -337,7 +349,7 @@ public class AutoPotClient implements ClientModInitializer {
             return;
         }
 
-        // Save the original selected slot before selecting the potion.
+        // Save original slot.
         pendingPreviousSlot = player.getInventory().selectedSlot;
 
         // Select potion first.
@@ -350,7 +362,6 @@ public class AutoPotClient implements ClientModInitializer {
 
         shouldLookDown = true;
         pitchSaved = false;
-
         originalPitch = 0.0f;
 
         switchDelayCounter = 0;

@@ -30,6 +30,7 @@ public class AutoPotClient implements ClientModInitializer {
     static int throwCooldownTicks = 10;
     static int restockDelayTicks = 3;
     static int switchDelayTicks = 1;
+    static int throwDelayTicks = 1;
     static boolean autoPotToggleMode = false;
     static int lookHoldTicks = 3;
     static int potionsPerPress = 2;
@@ -40,6 +41,7 @@ public class AutoPotClient implements ClientModInitializer {
     private static int throwCooldown = 0;
     private static int restockCooldown = 0;
     private static int restorePitchTicks = 0;
+    private static int switchDelayCounter = 0;
     private static int throwDelayCounter = 0;
 
     private static float savedPitch = 0f;
@@ -125,7 +127,8 @@ public class AutoPotClient implements ClientModInitializer {
         // THROW SEQUENCE
         // Stage 1: Look down once.
         // Stage 2: Count throw delay upward from zero, then throw.
-        // Stage 3: Restore the previous hotbar slot and camera angle.
+        // Stage 3: Wait switch delay before the next potion.
+        // Stage 4: Restore previous slot and camera angle.
 
         if (pendingThrow && throwStage == 1) {
 
@@ -139,7 +142,7 @@ public class AutoPotClient implements ClientModInitializer {
 
         } else if (pendingThrow && throwStage == 2) {
 
-            if (throwDelayCounter < switchDelayTicks) {
+            if (throwDelayCounter < throwDelayTicks) {
                 throwDelayCounter++;
             } else {
 
@@ -152,7 +155,6 @@ public class AutoPotClient implements ClientModInitializer {
                 throwDelayCounter = 0;
 
                 if (throwsRemaining > 0) {
-
                     int nextSlot =
                             findHealingSplashInHotbarExcept(
                                     player,
@@ -160,23 +162,30 @@ public class AutoPotClient implements ClientModInitializer {
                             );
 
                     if (nextSlot >= 0) {
-
                         lastPotionSlot = nextSlot;
-                        player.getInventory().selectedSlot = nextSlot;
-
-                        throwStage = 1;
-
+                        switchDelayCounter = 0;
+                        throwStage = 3;
                     } else {
                         throwsRemaining = 0;
-                        throwStage = 3;
+                        throwStage = 4;
                     }
-
                 } else {
-                    throwStage = 3;
+                    throwStage = 4;
                 }
             }
 
         } else if (pendingThrow && throwStage == 3) {
+
+            if (switchDelayCounter < switchDelayTicks) {
+                switchDelayCounter++;
+            } else {
+                player.getInventory().selectedSlot = lastPotionSlot;
+                switchDelayCounter = 0;
+                throwDelayCounter = 0;
+                throwStage = 2;
+            }
+
+        } else if (pendingThrow && throwStage == 4) {
 
             if (pendingPreviousSlot >= 0) {
                 player.getInventory().selectedSlot = pendingPreviousSlot;
@@ -184,6 +193,7 @@ public class AutoPotClient implements ClientModInitializer {
 
             pendingThrow = false;
             throwStage = 0;
+            switchDelayCounter = 0;
             throwDelayCounter = 0;
             shouldLookDown = true;
 
@@ -252,12 +262,13 @@ public class AutoPotClient implements ClientModInitializer {
         lastPotionSlot = slot;
         throwsRemaining = potionsPerPress;
 
-        // Select the potion first.
+        // Select potion first.
         player.getInventory().selectedSlot = slot;
 
         pendingThrow = true;
         shouldLookDown = true;
         throwStage = 1;
+        switchDelayCounter = 0;
         throwDelayCounter = 0;
 
         throwCooldown = throwCooldownTicks;
@@ -416,6 +427,16 @@ public class AutoPotClient implements ClientModInitializer {
                     )
             );
 
+            throwDelayTicks = Math.max(
+                    0,
+                    Math.min(
+                            10,
+                            Integer.parseInt(
+                                    props.getProperty("throwDelayTicks", "1")
+                            )
+                    )
+            );
+
             lookHoldTicks = Math.max(
                     0,
                     Math.min(
@@ -476,6 +497,10 @@ public class AutoPotClient implements ClientModInitializer {
             props.setProperty(
                     "switchDelayTicks",
                     Integer.toString(switchDelayTicks)
+            );
+            props.setProperty(
+                    "throwDelayTicks",
+                    Integer.toString(throwDelayTicks)
             );
             props.setProperty(
                     "lookHoldTicks",

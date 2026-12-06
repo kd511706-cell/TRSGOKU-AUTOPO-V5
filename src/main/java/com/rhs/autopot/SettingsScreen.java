@@ -9,6 +9,7 @@ import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
 public class SettingsScreen extends Screen {
+
     private String listening = null;
 
     public SettingsScreen() {
@@ -20,6 +21,7 @@ public class SettingsScreen extends Screen {
         int x = width / 2 - 105;
         int y = Math.max(10, height / 2 - 190);
 
+        // Mode
         addDrawableChild(ButtonWidget.builder(
                 modeText(),
                 b -> {
@@ -28,6 +30,7 @@ public class SettingsScreen extends Screen {
                 }
         ).dimensions(x, y, 210, 20).build());
 
+        // Auto heal
         addDrawableChild(ButtonWidget.builder(
                 toggleText("Auto heal", AutoPotClient.autoPotOn),
                 b -> {
@@ -36,6 +39,7 @@ public class SettingsScreen extends Screen {
                 }
         ).dimensions(x, y + 23, 210, 20).build());
 
+        // Potion restock
         addDrawableChild(ButtonWidget.builder(
                 toggleText("Potion restock", AutoPotClient.restockOn),
                 b -> {
@@ -44,6 +48,7 @@ public class SettingsScreen extends Screen {
                 }
         ).dimensions(x, y + 46, 210, 20).build());
 
+        // Look Down toggle
         addDrawableChild(ButtonWidget.builder(
                 toggleText("Look Down", AutoPotClient.lookDownEnabled),
                 b -> {
@@ -70,7 +75,7 @@ public class SettingsScreen extends Screen {
             }
         });
 
-        // Look Down Duration: 0.0 to 1.0 seconds
+        // Look Down Duration: 0.0–1.0 seconds
         addDrawableChild(new SliderWidget(
                 x, y + 115, 210, 20,
                 durationText(AutoPotClient.lookDownDurationTenths),
@@ -89,6 +94,7 @@ public class SettingsScreen extends Screen {
             }
         });
 
+        // Switch Back
         addDrawableChild(ButtonWidget.builder(
                 toggleText("Switch Back", AutoPotClient.switchBack),
                 b -> {
@@ -97,6 +103,7 @@ public class SettingsScreen extends Screen {
                 }
         ).dimensions(x, y + 138, 210, 20).build());
 
+        // Heal threshold
         addDrawableChild(new SliderWidget(
                 x, y + 161, 210, 20,
                 healText(AutoPotClient.healBelow),
@@ -113,6 +120,7 @@ public class SettingsScreen extends Screen {
             }
         });
 
+        // Potions per press
         addDrawableChild(new SliderWidget(
                 x, y + 184, 210, 20,
                 potionCountText(AutoPotClient.potionsPerPress),
@@ -125,10 +133,12 @@ public class SettingsScreen extends Screen {
 
             @Override
             protected void applyValue() {
-                AutoPotClient.potionsPerPress = 1 + (int) Math.round(value * 4);
+                AutoPotClient.potionsPerPress =
+                        1 + (int) Math.round(value * 4);
             }
         });
 
+        // Throw cooldown
         addDrawableChild(new SliderWidget(
                 x, y + 207, 210, 20,
                 throwCooldownText(AutoPotClient.throwCooldownTicks),
@@ -141,10 +151,12 @@ public class SettingsScreen extends Screen {
 
             @Override
             protected void applyValue() {
-                AutoPotClient.throwCooldownTicks = 2 + (int) Math.round(value * 38);
+                AutoPotClient.throwCooldownTicks =
+                        2 + (int) Math.round(value * 38);
             }
         });
 
+        // Switch delay
         addDrawableChild(new SliderWidget(
                 x, y + 230, 210, 20,
                 switchDelayText(AutoPotClient.switchDelayTicks),
@@ -157,10 +169,12 @@ public class SettingsScreen extends Screen {
 
             @Override
             protected void applyValue() {
-                AutoPotClient.switchDelayTicks = (int) Math.round(value * 10);
+                AutoPotClient.switchDelayTicks =
+                        (int) Math.round(value * 10);
             }
         });
 
+        // Throw delay
         addDrawableChild(new SliderWidget(
                 x, y + 253, 210, 20,
                 throwDelayText(AutoPotClient.throwDelayTicks),
@@ -173,10 +187,12 @@ public class SettingsScreen extends Screen {
 
             @Override
             protected void applyValue() {
-                AutoPotClient.throwDelayTicks = (int) Math.round(value * 10);
+                AutoPotClient.throwDelayTicks =
+                        (int) Math.round(value * 10);
             }
         });
 
+        // Keybinds
         addDrawableChild(keyButton(
                 "Auto Pot key", "auto",
                 AutoPotClient.autoPotKeyCode, x, y + 278
@@ -192,13 +208,16 @@ public class SettingsScreen extends Screen {
                 AutoPotClient.guiKeyCode, x, y + 324
         ));
 
+        // Done
         addDrawableChild(ButtonWidget.builder(
                 Text.literal("Done"),
                 b -> close()
         ).dimensions(x, y + 349, 210, 20).build());
     }
 
-    private ButtonWidget keyButton(String label, String which, int code, int x, int y) {
+    private ButtonWidget keyButton(
+            String label, String which, int code, int x, int y
+    ) {
         return ButtonWidget.builder(
                 keyText(label, which, code),
                 b -> {
@@ -273,7 +292,8 @@ public class SettingsScreen extends Screen {
     private static Text durationText(int tenths) {
         return Text.literal(
                 "Look Down Duration: " +
-                (tenths / 10.0) + " seconds"
+                String.format(java.util.Locale.ROOT, "%.1f", tenths / 10.0)
+                + " seconds"
         );
     }
 
@@ -300,7 +320,9 @@ public class SettingsScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(
+            DrawContext context, int mouseX, int mouseY, float delta
+    ) {
         context.fill(0, 0, width, height, 0x66000000);
 
         int x = width / 2 - 116;

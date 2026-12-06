@@ -33,10 +33,12 @@ public class AutoPotClient implements ClientModInitializer {
     static int restockDelayTicks = 3;
     static int switchDelayTicks = 1;
     static int throwDelayTicks = 1;
-    static int lookHoldTicks = 3;
     static int potionsPerPress = 2;
 
     static int lookDownDegrees = 90;
+
+    // 0 = 0.0 seconds, 10 = 1.0 seconds
+    static int lookDownDurationTenths = 3;
 
     static boolean lookDownEnabled = true;
     static boolean switchBack = true;
@@ -74,6 +76,8 @@ public class AutoPotClient implements ClientModInitializer {
 
     private static int switchDelayCounter = 0;
     private static int throwDelayCounter = 0;
+
+    private static int lookDownElapsedTicks = 0;
 
     private static float savedPitch = 0.0f;
 
@@ -168,6 +172,11 @@ public class AutoPotClient implements ClientModInitializer {
         // ---------- AUTO POT SEQUENCE ----------
 
         if (pendingThrow) {
+
+            // Count how long the player has been looking down.
+            if (lookDownEnabled && !shouldLookDown) {
+                lookDownElapsedTicks++;
+            }
 
             // Stage 1: Look down once after selecting the potion.
 
@@ -274,13 +283,21 @@ public class AutoPotClient implements ClientModInitializer {
 
                 shouldLookDown = true;
 
-                if (lookDownEnabled && lookHoldTicks > 0) {
-                    restorePitchTicks = lookHoldTicks;
+                // Hold the look-down angle for the configured duration.
+                // 1 second = 20 Minecraft ticks.
+                int durationTicks = lookDownDurationTenths * 2;
+
+                int remainingTicks =
+                        durationTicks - lookDownElapsedTicks;
+
+                if (lookDownEnabled && remainingTicks > 0) {
+                    restorePitchTicks = remainingTicks;
                 } else {
                     player.setPitch(savedPitch);
                     restorePitchTicks = 0;
                 }
 
+                lookDownElapsedTicks = 0;
                 pendingPreviousSlot = -1;
             }
         }
@@ -372,6 +389,7 @@ public class AutoPotClient implements ClientModInitializer {
 
         switchDelayCounter = 0;
         throwDelayCounter = 0;
+        lookDownElapsedTicks = 0;
 
         restorePitchTicks = 0;
 
@@ -559,11 +577,13 @@ public class AutoPotClient implements ClientModInitializer {
                     )
             );
 
-            lookHoldTicks = Math.max(
+            lookDownDurationTenths = Math.max(
                     0,
                     Math.min(
                             10,
-                            Integer.parseInt(props.getProperty("lookHoldTicks", "3"))
+                            Integer.parseInt(
+                                    props.getProperty("lookDownDurationTenths", "3")
+                            )
                     )
             );
 
@@ -627,7 +647,11 @@ public class AutoPotClient implements ClientModInitializer {
             props.setProperty("restockDelayTicks", Integer.toString(restockDelayTicks));
             props.setProperty("switchDelayTicks", Integer.toString(switchDelayTicks));
             props.setProperty("throwDelayTicks", Integer.toString(throwDelayTicks));
-            props.setProperty("lookHoldTicks", Integer.toString(lookHoldTicks));
+
+            props.setProperty(
+                    "lookDownDurationTenths",
+                    Integer.toString(lookDownDurationTenths)
+            );
 
             props.setProperty("lookDownDegrees", Integer.toString(lookDownDegrees));
             props.setProperty("lookDownEnabled", Boolean.toString(lookDownEnabled));

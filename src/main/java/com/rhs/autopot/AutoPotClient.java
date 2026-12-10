@@ -158,9 +158,25 @@ public class AutoPotClient implements ClientModInitializer {
             restockCooldown--;
         }
 
-        // ---------- CAMERA RESTORE ----------
+        // ---------- CAMERA OVERRIDE / RESTORE ----------
 
+        // Re-apply look-down while selecting and throwing potions.
+        if (pendingThrow && lookDownEnabled) {
+            player.setPitch((float) Math.max(
+                    0,
+                    Math.min(90, lookDownDegrees)
+            ));
+        }
+
+        // Hold the look-down angle after throwing, then restore.
         if (!pendingThrow && restorePitchTicks > 0) {
+
+            if (lookDownEnabled) {
+                player.setPitch((float) Math.max(
+                        0,
+                        Math.min(90, lookDownDegrees)
+                ));
+            }
 
             restorePitchTicks--;
 
@@ -173,13 +189,11 @@ public class AutoPotClient implements ClientModInitializer {
 
         if (pendingThrow) {
 
-            // Count how long the player has been looking down.
             if (lookDownEnabled && !shouldLookDown) {
                 lookDownElapsedTicks++;
             }
 
-            // Stage 1: Look down once after selecting the potion.
-
+            // Stage 1: Look down after selecting the potion.
             if (throwStage == 1) {
 
                 if (lookDownEnabled && shouldLookDown) {
@@ -199,7 +213,6 @@ public class AutoPotClient implements ClientModInitializer {
             }
 
             // Stage 2: Wait before switching to the next potion.
-
             else if (throwStage == 2) {
 
                 if (switchDelayCounter < switchDelayTicks) {
@@ -219,8 +232,7 @@ public class AutoPotClient implements ClientModInitializer {
                 }
             }
 
-            // Stage 3: Wait for throw delay, then throw.
-
+            // Stage 3: Wait, then throw.
             else if (throwStage == 3) {
 
                 if (throwDelayCounter < throwDelayTicks) {
@@ -265,7 +277,6 @@ public class AutoPotClient implements ClientModInitializer {
             }
 
             // Stage 4: Restore original slot and camera.
-
             else if (throwStage == 4) {
 
                 if (switchBack && pendingPreviousSlot >= 0) {
@@ -283,8 +294,6 @@ public class AutoPotClient implements ClientModInitializer {
 
                 shouldLookDown = true;
 
-                // Hold the look-down angle for the configured duration.
-                // 1 second = 20 Minecraft ticks.
                 int durationTicks = lookDownDurationTenths * 2;
 
                 int remainingTicks =
@@ -370,19 +379,16 @@ public class AutoPotClient implements ClientModInitializer {
         }
 
         // Save original slot and camera pitch.
-
         pendingPreviousSlot = player.getInventory().selectedSlot;
         savedPitch = player.getPitch();
 
-        // Select the first potion before looking down.
-
+        // Select the first potion.
         lastPotionSlot = slot;
         throwsRemaining = potionsPerPress;
 
         player.getInventory().selectedSlot = slot;
 
         // Start sequence.
-
         pendingThrow = true;
         shouldLookDown = true;
         throwStage = 1;
